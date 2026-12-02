@@ -157,8 +157,19 @@ class BilibiliSource(private val http: Http) : MusicSource {
                 }
             }.distinct()
             if (urls.isEmpty()) return null
-            // 优先避开对非 Range 请求返回 HTTP 567 的 cosov / mcdn 节点，优先用稳定镜像节点
-            return urls.firstOrNull { u -> "mirrorcosov" !in u && "mcdn.bilivideo" !in u } ?: urls.first()
+            // 实测（2026-12）：akamaized 海外节点对开放区间 Range（bytes=N-，ExoPlayer 和下载用的就是这种）返回 403；
+            // bilivideo.com 的 upos 节点（含 cosov）支持开放区间，我们每次都带 Range，所以不会遇到它对无 Range 请求返回的 567。
+            // 优先 bilivideo upos 节点，其次其它非 mcdn/PCDN 节点，akamaized 放最后兜底。
+            fun rank(u: String): Int {
+                val host = u.substringAfter("://").substringBefore('/').substringBefore(':')
+                return when {
+                    "mcdn.bilivideo" in host || host.endsWith(".szbdyd.com") -> 3
+                    "akamaized" in host -> 2
+                    host.startsWith("upos-") && host.endsWith(".bilivideo.com") -> 0
+                    else -> 1
+                }
+            }
+            return urls.minByOrNull(::rank)
         }
 
         data class Cand(val url: String, val ext: String, val q: Quality, val id: Int)

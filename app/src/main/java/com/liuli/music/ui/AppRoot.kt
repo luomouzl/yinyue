@@ -265,7 +265,11 @@ fun AppRoot(shareText: MutableState<String?>, openPlayer: MutableState<Boolean>)
                         }
                     }
                 }
-                if (!onTab) Spacer(Modifier.navigationBarsPadding())
+                if (!onTab) {
+                    // 扁平主题的迷你条贴底：把手势条区域也铺上同色背景，避免列表从下面透出来
+                    val fill = if (L.flatSurface && current != null) LocalGlass.current.glassStrong else Color.Transparent
+                    Spacer(Modifier.fillMaxWidth().background(fill).navigationBarsPadding())
+                }
             }
 
             AnimatedVisibility(

@@ -18,8 +18,8 @@ android {
         // major = 1 + (N / 100)，minor = (N / 10) % 10，patch = N % 10 -> "$major.$minor.$patch"
         // 例如：1.0.9 (N=9) -> 1.1.0 (N=10) -> 1.1.1 (N=11) -> ... -> 1.1.9 (N=19) -> 1.2.0 (N=20) -> ... -> 2.0.0 (N=100)
         // 每次修改并重新打包 APK 必须同步递增 versionCode (+1) 与十进制 versionName，并更新根目录 CHANGELOG.md 与 APK 文件名！
-        versionCode = 18
-        versionName = "1.1.7"
+        versionCode = 19
+        versionName = "1.1.8"
     }
 
     buildTypes {

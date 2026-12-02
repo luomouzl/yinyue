@@ -2,7 +2,7 @@
 
 毛玻璃风格的聚合音乐播放器。Kotlin + Jetpack Compose + Media3（ExoPlayer），强制竖屏，minSdk 26（Android 8.0）。
 
-> 当前版本 v1.1.7（Build 18），各版本改动见 `CHANGELOG.md`。v1.1.7 的改动只做了源码修改，**尚未编译验证**，第一次编译时可能需要按报错修一下。
+> 当前版本 v1.1.8（Build 19），各版本改动见 `CHANGELOG.md`。推送到 GitHub 后由 Actions 自动编译，并发布到 Releases。
 > 默认界面为「云音红」（白底红调），外观里还可以切换其它 5 套主题包。音源已扩展到网易云、QQ、酷狗、酷我、B站、咪咕、5sing、千千（汽水音乐仅支持导入歌单），下面「功能一览」和「音源实测」两张表是 v1.0 时的记录。
 
 ## 怎么编译出 APK
