@@ -1,0 +1,6 @@
+-keep class com.liuli.music.data.** { *; }
+-keepclassmembers class **$$serializer { *; }
+-keepattributes *Annotation*, InnerClasses, Signature
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn org.conscrypt.**

@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_glass_*,@drawable/ic_cream_*,@drawable/ic_line_*,@drawable/ic_neon_*,@drawable/ic_bear_*,@drawable/ic_empty_music,@drawable/rilakkuma_sleep,@drawable/rilakkuma_hero_wide,@drawable/bg_default_*,@drawable/bg_profile_*,@drawable/avatar_default_celadon,@drawable/bg_liked_card,@mipmap/ic_launcher_*" />

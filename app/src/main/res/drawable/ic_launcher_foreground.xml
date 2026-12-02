@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- 琉璃圆盘 -->
+    <path android:fillColor="#33FFFFFF" android:pathData="M54,26a28,28 0,1 1,0 56a28,28 0,1 1,0 -56z" />
+    <path android:fillColor="#00000000" android:strokeColor="#88FFFFFF" android:strokeWidth="1.2"
+        android:pathData="M54,26a28,28 0,1 1,0 56a28,28 0,1 1,0 -56z" />
+    <!-- 音符 -->
+    <path android:fillColor="#FFFFE3F0"
+        android:pathData="M60,36 L60,62.5 A6.5,6 0 1 1 55.5,57 L55.5,44 L45,46.5 L45,66 A6.5,6 0 1 1 40.5,60.5 L40.5,40 Z" />
+    <path android:fillColor="#FFFF8FB8" android:pathData="M67,40 a2.2,2.2 0 1 1 0.01,0z" />
+</vector>
