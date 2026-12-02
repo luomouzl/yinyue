@@ -17,6 +17,7 @@ enum class PlayerStyle(val label: String, val desc: String) {
     WAVEFORM("律动频谱", "柔和封面卡 + 实时跳跃均衡音浪"),
     POSTER("极简画报", "画廊留白相框 + 唱片信息铭牌"),
     LYRIC("沉浸歌词", "满屏滚动歌词，封面作柔和背景"),
+    ARTWORK("大封面", "方形大封面，暂停时缩小，背景随封面取色"),
 }
 
 @Serializable
@@ -112,10 +113,18 @@ data class AppSettings(
     val searchHistory: List<String> = emptyList(),
     /** 已暂停的搜索源（存 Source.name，空列表表示全部启用） */
     val disabledSources: List<String> = emptyList(),
+    /** 自动过滤不可用音源：连续多首放不出来的平台 24 小时内不参与聚合搜索，已确认放不了的歌不出现在结果里 */
+    val autoFilterSources: Boolean = true,
+    /** 被自动屏蔽的平台：Source.name → 屏蔽截止时间（毫秒时间戳） */
+    val blockedSources: Map<String, Long> = emptyMap(),
     // 播放器快捷栏自定义（最多 4 项，固定第 5 项为工具箱展开键）
     val playerShortcuts: List<PlayerShortcut> = DefaultPlayerShortcuts,
 ) {
     fun isSourceEnabled(source: Source): Boolean = source.name !in disabledSources
+
+    /** 该平台当前是否被「自动过滤不可用音源」屏蔽 */
+    fun isSourceAutoBlocked(source: Source, now: Long = System.currentTimeMillis()): Boolean =
+        autoFilterSources && (blockedSources[source.name] ?: 0L) > now
 
     fun enabledSearchSources(): List<Source> =
         Source.entries.filter { it.searchable && isSourceEnabled(it) }

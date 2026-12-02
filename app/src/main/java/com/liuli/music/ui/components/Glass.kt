@@ -1,5 +1,12 @@
 package com.liuli.music.ui.components
 
+import androidx.compose.material3.ripple
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -176,13 +183,47 @@ fun GlassBox(
 fun Modifier.bounceClick(enabled: Boolean = true, onClick: () -> Unit): Modifier = composed {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.95f else 1f, spring(dampingRatio = 0.5f, stiffness = 700f), label = "press")
+    val flat = LocalLayout.current.flatSurface
+    val g = LocalGlass.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    // 整行 / 大卡片只用按压底色，不缩放；小控件保留轻微缩放回弹
+    var large by remember { mutableStateOf(false) }
+    // 列表里快速轻点时系统来不及发出按下事件，这种情况在点击时补一次回弹
+    var sawPress by remember { mutableStateOf(false) }
+    val pulse = remember { Animatable(1f) }
+    LaunchedEffect(source) {
+        source.interactions.collect { if (it is PressInteraction.Press) sawPress = true }
+    }
+    val scale by animateFloatAsState(
+        if (pressed && !large) 0.94f else 1f,
+        spring(dampingRatio = 0.5f, stiffness = 700f),
+        label = "press",
+    )
     this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
+        .onSizeChanged { size ->
+            large = with(density) { size.width.toDp() > 160.dp || size.height.toDp() > 120.dp }
         }
-        .clickable(interactionSource = source, indication = null, enabled = enabled, onClick = onClick)
+        .graphicsLayer {
+            val s = scale * pulse.value
+            scaleX = s
+            scaleY = s
+        }
+        .clickable(
+            interactionSource = source,
+            // 扁平主题（网易云 / Apple Music 风格）用按压底色 + 波纹，快速点击也看得见
+            indication = if (flat) ripple(color = g.text) else null,
+            enabled = enabled,
+        ) {
+            if (!large && !sawPress) {
+                scope.launch {
+                    pulse.snapTo(0.92f)
+                    pulse.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 600f))
+                }
+            }
+            sawPress = false
+            onClick()
+        }
 }
 
 /**
@@ -372,7 +413,22 @@ fun GlassIconButton(icon: ImageVector, desc: String, modifier: Modifier = Modifi
 @Composable
 fun SectionTitle(title: String, modifier: Modifier = Modifier, action: String? = null, loading: Boolean = false, onAction: (() -> Unit)? = null) {
     val g = LocalGlass.current
-    val fontSize = LocalLayout.current.sectionFontSp.sp
+    val layout = LocalLayout.current
+    if (layout.largeTitles) {
+        Row(
+            modifier.fillMaxWidth().then(if (onAction != null) Modifier.bounceClick(onClick = onAction) else Modifier)
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, color = g.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            if (onAction != null) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, action, tint = g.textSub, modifier = Modifier.size(18.dp))
+            }
+            if (loading) PulseDot()
+        }
+        return
+    }
+    val fontSize = layout.sectionFontSp.sp
     Row(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, color = g.text, fontSize = fontSize, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         if (loading) PulseDot()
@@ -411,7 +467,7 @@ fun ProfileAvatar(path: String?, modifier: Modifier = Modifier) {
     val g = LocalGlass.current
     val L = LocalLayout.current
     Box(modifier.clip(CircleShape).background(g.accent.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-        if (path.isNullOrBlank() && L.baseStyle == BaseStyle.CLOUD) {
+        if (path.isNullOrBlank() && (L.baseStyle == BaseStyle.CLOUD || L.largeTitles)) {
             Icon(Icons.Rounded.Person, "头像", tint = g.accent, modifier = Modifier.fillMaxSize(0.60f))
         } else {
             val art = painterResource(R.drawable.avatar_default_celadon)
@@ -514,6 +570,15 @@ fun ThemedToastOverlay(
             exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 3 },
         ) {
             val msg = toast ?: lastShown ?: return@AnimatedVisibility
+            if (L.frostedBars) {
+                val capsule = RoundedCornerShape(50)
+                Text(
+                    msg.text, color = g.text, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.shadow(4.dp, capsule).clip(capsule)
+                        .background(g.frostedColor).padding(horizontal = 16.dp, vertical = 10.dp),
+                )
+                return@AnimatedVisibility
+            }
             if (L.baseStyle == BaseStyle.CLOUD) {
                 Text(
                     msg.text,

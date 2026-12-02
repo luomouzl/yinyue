@@ -858,7 +858,7 @@ private fun PlayerStyleSheet(dismiss: () -> Unit) {
             val sel = st == s.playerStyle
             val icon = when (st) {
                 PlayerStyle.VINYL -> Icons.Rounded.Album
-                PlayerStyle.CARD -> Icons.Rounded.Image
+                PlayerStyle.CARD, PlayerStyle.ARTWORK -> Icons.Rounded.Image
                 PlayerStyle.PULSE -> Icons.Rounded.GraphicEq
                 PlayerStyle.CASSETTE -> Icons.Rounded.Radio
                 PlayerStyle.CD_CASE -> Icons.Rounded.Album

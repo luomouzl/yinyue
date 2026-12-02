@@ -91,6 +91,7 @@ import com.liuli.music.data.Song
 import com.liuli.music.data.UiLayout
 import com.liuli.music.data.VisualAssets
 import com.liuli.music.data.formatDuration
+import com.liuli.music.ui.components.ArtworkBackdrop
 import com.liuli.music.ui.components.Backdrop
 import com.liuli.music.ui.components.GlassBox
 import com.liuli.music.ui.components.SongCover
@@ -273,6 +274,7 @@ private fun LockScreenRoot(wakeNonce: Int, previewMode: Boolean, onDismiss: () -
     val g = LocalGlass.current
     val settings by AppGraph.settings.state.collectAsState()
     val cloud = settings.ui.baseStyle == BaseStyle.CLOUD
+    val sakura = settings.ui.baseStyle == BaseStyle.MINIMAL_PINK
     val song by AppGraph.player.current.collectAsState()
     val playing by AppGraph.player.isPlaying.collectAsState()
     val duration by AppGraph.player.duration.collectAsState()
@@ -360,6 +362,19 @@ private fun LockScreenRoot(wakeNonce: Int, previewMode: Boolean, onDismiss: () -
             .offset { IntOffset((dragX * 0.45f).roundToInt(), (dragY * 0.45f).roundToInt()) }
             .alpha(slideAlpha),
     ) {
+        if (sakura) {
+            ArtworkBackdrop(song)
+            val artworkColors = remember(g) { g.onArtwork() }
+            CompositionLocalProvider(LocalGlass provides artworkColors) {
+                SakuraLockLyrics(
+                    time = timeStr, date = dateStr, song = song, current = curLine, next = nextLine,
+                    hint = plainHint, showTranslation = settings.showTranslation, preview = previewMode,
+                    onDismiss = onDismiss, playing = playing, position = posMs, duration = duration,
+                    liked = song?.let { it.key in favKeys } == true,
+                )
+            }
+            return@Box
+        }
         if (cloud) {
             Backdrop(song, artwork = true)
             val artworkColors = remember(g) { g.onArtwork() }
@@ -530,6 +545,58 @@ private fun CloudLockLyrics(
             onLike = { song?.let { AppGraph.library.toggleLike(it) } })
         Spacer(Modifier.height(8.dp))
         Text("右滑或上滑关闭锁屏歌词", color = g.textHint, fontSize = 11.sp, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun SakuraLockLyrics(
+    time: String,
+    date: String,
+    song: Song?,
+    current: LyricLine?,
+    next: LyricLine?,
+    hint: String?,
+    showTranslation: Boolean,
+    preview: Boolean,
+    onDismiss: () -> Unit,
+    playing: Boolean,
+    position: Long,
+    duration: Long,
+    liked: Boolean,
+) {
+    val g = LocalGlass.current
+    Column(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 24.dp, vertical = 13.dp),
+    ) {
+        if (preview) IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
+            Icon(Icons.Rounded.Close, "关闭预览", tint = Color.White)
+        }
+        Text(time, color = Color.White, fontSize = 50.sp, fontWeight = FontWeight.SemiBold)
+        Text(date, color = g.textSub, fontSize = 14.sp)
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+            Column {
+                if (song != null) {
+                    Text(song.title, color = g.textSub, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(14.dp))
+                }
+                Text(current?.text ?: hint.orEmpty(), color = Color.White, fontSize = 30.sp, lineHeight = 38.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                val translation = current?.trans
+                if (showTranslation && !translation.isNullOrBlank()) {
+                    Text(translation, color = g.textSub, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                if (next != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(next.text, color = Color.White.copy(alpha = 0.40f), fontSize = 23.sp, lineHeight = 30.sp,
+                        fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        LockControlsBar(song, playing, position, duration, liked,
+            onLike = { song?.let { AppGraph.library.toggleLike(it) } })
+        Spacer(Modifier.height(7.dp))
+        Text("右滑或上滑关闭锁屏歌词", color = g.textHint, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 

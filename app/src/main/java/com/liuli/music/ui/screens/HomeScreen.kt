@@ -100,6 +100,10 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen() {
+    if (LocalLayout.current.largeTitles) {
+        SakuraHomeScreen()
+        return
+    }
     val g = LocalGlass.current
     val ui = LocalUi.current
     val home = AppGraph.home

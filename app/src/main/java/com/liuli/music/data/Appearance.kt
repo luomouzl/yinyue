@@ -3,6 +3,7 @@ package com.liuli.music.data
 import kotlinx.serialization.Serializable
 
 const val CLOUD_ACCENT_INDEX = 5
+const val SAKURA_ACCENT_INDEX = 6
 
 /** 底部导航形态 */
 @Serializable
@@ -20,7 +21,7 @@ enum class MiniStyle(val label: String) {
 /** 底色风格（影响整屏背景，让不同预设一眼可分） */
 @Serializable
 enum class BaseStyle(val label: String) {
-    DEFAULT("默认"), PURE_BLACK("纯黑"), WARM("暖调"), PAPER("纸白"), BEAR("奶油暖白"), CAT("灰白涂鸦"), WHALE("海蓝鲸语"), RAGDOLL("暖咖手绘"), CLOUD("云音纯白"),
+    DEFAULT("默认"), PURE_BLACK("纯黑"), WARM("暖调"), PAPER("纸白"), BEAR("奶油暖白"), CAT("灰白涂鸦"), WHALE("海蓝鲸语"), RAGDOLL("暖咖手绘"), CLOUD("云音纯白"), MINIMAL_PINK("樱粉留白"),
 }
 
 /** 首页可独立开关 / 排序的模块 */
@@ -98,6 +99,8 @@ data class UiLayout(
     // ---- 功能图标包 ----
     val iconPack: IconPack = IconPack.GLASS,
     val flatSurface: Boolean = false,
+    val largeTitles: Boolean = false,
+    val frostedBars: Boolean = false,
 )
 
 /** 开箱即用的 UI 预设，每套 = 主题 + 强调色 + 播放器样式 + 一整套布局参数 */
@@ -120,13 +123,22 @@ enum class UiPreset(
     OLED("纯黑沉浸", "纯黑无光晕 · 雾灰蓝 · 沉浸歌词", ThemeMode.DARK, 3, PlayerStyle.LYRIC, IconPack.GLASS),
     RILAKKUMA("奶油小熊", "奶油暖白 · 软萌棕熊双图与专属图标", ThemeMode.LIGHT, 4, PlayerStyle.CARD, IconPack.BEAR),
     CELADON("暖咖小猫", "暖咖手绘 · 蓝眼小猫涂鸦与暖调图标", ThemeMode.LIGHT, 1, PlayerStyle.CARD, IconPack.CREAM),
-    CLOUD("云音红", "白底红调 · 简洁卡片 · 黑胶唱片播放页", ThemeMode.LIGHT, CLOUD_ACCENT_INDEX, PlayerStyle.VINYL, IconPack.LINE),
+    CLOUD("网易云风格", "白底红调 · 简洁卡片 · 黑胶唱片播放页", ThemeMode.LIGHT, CLOUD_ACCENT_INDEX, PlayerStyle.VINYL, IconPack.LINE),
+    SAKURA("Apple Music 风格", "纯白大标题 · 磨砂底栏 · 大封面播放页", ThemeMode.SYSTEM, SAKURA_ACCENT_INDEX, PlayerStyle.ARTWORK, IconPack.LINE),
     ;
 
     private val base get() = UiLayout(iconPack = iconPack)
 
     val spec: UiLayout
         get() = when (this) {
+            SAKURA -> base.copy(
+                baseStyle = BaseStyle.MINIMAL_PINK, largeTitles = true, frostedBars = true,
+                flatSurface = true, aurora = false, borderAlpha = 0f, cornerDp = 10,
+                songCoverRadiusDp = 6, playlistCardCornerDp = 8, bannerCornerDp = 10,
+                smallTagRadiusDp = 4, showGreeting = false, miniCornerDp = 14,
+                homeBlocks = listOf(HomeBlock.BANNER, HomeBlock.DAILY, HomeBlock.PLAYLISTS,
+                    HomeBlock.TOPLISTS, HomeBlock.STYLES, HomeBlock.ENTRIES),
+            )
             CLOUD -> base.copy(
                 baseStyle = BaseStyle.CLOUD, flatSurface = true, aurora = false, glassStrength = 1f,
                 borderAlpha = 0f, cornerDp = 12, navStyle = NavStyle.MINIMAL, miniStyle = MiniStyle.RECT,
@@ -222,7 +234,7 @@ enum class UiPreset(
 
     /** 精选展示的一键预设。 */
     companion object {
-        val featured: List<UiPreset> = listOf(CLOUD, NEON, GLASS, CELADON, PAPER, RILAKKUMA)
+        val featured: List<UiPreset> = listOf(CLOUD, SAKURA, NEON, GLASS, CELADON, PAPER, RILAKKUMA)
     }
 
     /** 一键套用整套预设，同步匹配对应竖屏双图背景，回到「未自定义」状态 */
@@ -236,6 +248,7 @@ enum class UiPreset(
             GLASS, RETRO -> 2
             RILAKKUMA -> 3
             NEON, CLOUD -> 4
+            SAKURA -> s.bannerIndex
         },
         ui = spec,
         uiPreset = this,

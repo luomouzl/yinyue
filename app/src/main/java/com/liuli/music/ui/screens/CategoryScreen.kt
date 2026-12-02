@@ -28,11 +28,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
@@ -47,15 +52,21 @@ import com.liuli.music.ui.Routes
 import com.liuli.music.ui.components.Chip
 import com.liuli.music.ui.components.EmptyHint
 import com.liuli.music.ui.components.GlassBox
+import com.liuli.music.ui.components.LargeTitlePage
 import com.liuli.music.ui.components.SectionTitle
 import com.liuli.music.ui.components.SongSkeleton
 import com.liuli.music.ui.components.WrapRow
 import com.liuli.music.ui.components.bounceClick
 import com.liuli.music.ui.theme.LocalGlass
+import com.liuli.music.ui.theme.LocalLayout
 import kotlinx.coroutines.launch
 
 @Composable
 fun CategoryScreen() {
+    if (LocalLayout.current.largeTitles) {
+        SakuraBrowseScreen()
+        return
+    }
     val g = LocalGlass.current
     val ui = LocalUi.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomPad.current + 16.dp)) {
@@ -94,6 +105,67 @@ fun CategoryScreen() {
                 }
             }
         }
+    }
+}
+
+private val browseGradients = listOf(
+    Color(0xFFFFCCD7) to Color(0xFFF5AFC8),
+    Color(0xFFE1D6FA) to Color(0xFFC9BDF0),
+    Color(0xFFCFE6FF) to Color(0xFFAECDF4),
+    Color(0xFFD4EEE2) to Color(0xFFA8DCC9),
+    Color(0xFFFFE5C6) to Color(0xFFF5C990),
+    Color(0xFFF1DDF4) to Color(0xFFDFB6EC),
+)
+
+@Composable
+private fun SakuraBrowseScreen() {
+    val g = LocalGlass.current
+    val ui = LocalUi.current
+    LargeTitlePage("浏览", action = {
+        IconButton(onClick = { ui.navigate("search?q=") }) {
+            Icon(Icons.Rounded.Search, "搜索", tint = g.accent)
+        }
+    }) {
+        Catalog.categoryGroups.forEach { (group, categories) ->
+            item(key = "sakura_group_$group") { SectionTitle(group) }
+            items(categories.chunked(2), key = { "$group:${it[0]}" }) { row ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { category ->
+                        BrowseTile(category, Modifier.weight(1f)) { ui.navigate(Routes.catList(category)) }
+                    }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+        item(key = "sakura_radio_title") { SectionTitle("风格电台") }
+        items(Catalog.styles.chunked(2), key = { "radio:${it[0].id}" }) { row ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { style ->
+                    Box(Modifier.weight(1f)) { StyleCard(style, wide = true) { ui.navigate(Routes.playlist("style", style.id)) } }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrowseTile(label: String, modifier: Modifier, onClick: () -> Unit) {
+    val g = LocalGlass.current
+    val gradient = remember(label, g.dark) {
+        val (first, second) = browseGradients[Math.floorMod(label.hashCode(), browseGradients.size)]
+        if (g.dark) Brush.linearGradient(listOf(lerp(first, Color.Black, 0.62f), lerp(second, Color.Black, 0.68f)))
+        else Brush.linearGradient(listOf(first, second))
+    }
+    Box(
+        modifier.height(72.dp).clip(RoundedCornerShape(10.dp)).background(gradient)
+            .bounceClick(onClick = onClick).padding(12.dp),
+        contentAlignment = Alignment.BottomStart,
+    ) {
+        Text(label, color = if (g.dark) Color.White else Color(0xFF25212D), fontSize = 16.sp,
+            fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

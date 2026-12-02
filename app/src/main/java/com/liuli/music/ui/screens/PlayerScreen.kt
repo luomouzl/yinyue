@@ -153,6 +153,7 @@ import coil.request.ImageRequest
 import coil.size.Size as CoilSize
 import com.liuli.music.AppGraph
 import com.liuli.music.R
+import com.liuli.music.data.BaseStyle
 import com.liuli.music.data.Catalog
 import com.liuli.music.data.DefaultPlayerShortcuts
 import com.liuli.music.data.LyricState
@@ -166,6 +167,7 @@ import com.liuli.music.player.AudioLevels
 import com.liuli.music.player.EqPresets
 import com.liuli.music.ui.LocalUi
 import com.liuli.music.ui.SheetReq
+import com.liuli.music.ui.components.ArtworkBackdrop
 import com.liuli.music.ui.components.Backdrop
 import com.liuli.music.ui.components.OriginBadge
 import com.liuli.music.ui.components.SmallTag
@@ -221,6 +223,7 @@ fun PlayerScreen(onClose: () -> Unit) {
     val speed by AppGraph.player.speed.collectAsState()
     val sleep by AppGraph.player.sleepLeft.collectAsState()
     val style = settings.playerStyle
+    val sakura = L.baseStyle == BaseStyle.MINIMAL_PINK
     var coverOverride by rememberSaveable(song.key, style) { mutableStateOf(false) }
     val lyricsMode = !coverOverride && (style == PlayerStyle.LYRIC || showLyrics)
     fun toCover() { coverOverride = true; showLyrics = false }
@@ -384,6 +387,61 @@ fun PlayerScreen(onClose: () -> Unit) {
         )
     }
 
+    if (sakura) {
+        CompositionLocalProvider(LocalGlass provides g) {
+            SakuraNowPlaying(
+                song = song,
+                playing = playing,
+                buffering = buffering,
+                duration = duration,
+                position = position,
+                quality = currentQuality,
+                liked = isLiked,
+                lyricsMode = lyricsMode,
+                toolsOpen = toolsOpen,
+                onClose = onClose,
+                onToggleLyrics = { if (lyricsMode) toCover() else toLyrics() },
+                onToolsChange = { toolsOpen = it },
+                artwork = {
+                    when (style) {
+                        PlayerStyle.ARTWORK -> SakuraArtworkCover(song, playing)
+                        PlayerStyle.VINYL -> VinylView(song, playing, Modifier.fillMaxSize())
+                        PlayerStyle.CARD, PlayerStyle.LYRIC -> CardView(song, playing)
+                        PlayerStyle.PULSE -> PulseView(song, playing)
+                        PlayerStyle.CASSETTE -> CassetteView(song, playing)
+                        PlayerStyle.CD_CASE -> CdCaseView(song, playing)
+                        PlayerStyle.WAVEFORM -> WaveformView(song, playing)
+                        PlayerStyle.POSTER -> PosterView(song, playing)
+                    }
+                },
+                lyrics = { SakuraLyrics(lyricState, position, settings.showTranslation) { AppGraph.player.seekTo(it) } },
+                tools = {
+                    if (pinnedShortcuts.isNotEmpty()) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                            pinnedShortcuts.forEach { shortcut ->
+                                val spec = specOf(shortcut)
+                                QuickBarSlot(spec, editingTools, Modifier.weight(1f)) {
+                                    if (editingTools) togglePin(shortcut) else spec.action()
+                                }
+                            }
+                        }
+                    }
+                    ToolsPanel(
+                        pinned = pinnedShortcuts, editing = editingTools,
+                        onToggleEdit = { editingTools = !editingTools },
+                        onReset = {
+                            AppGraph.settings.update { it.copy(playerShortcuts = DefaultPlayerShortcuts) }
+                            ui.toast("已恢复默认快捷栏")
+                        },
+                        onTogglePin = { togglePin(it) }, specOf = { specOf(it) },
+                    )
+                },
+            )
+            if (showCoverDialog) OriginalCoverDialog(song = song, onDismiss = { showCoverDialog = false })
+        }
+        return
+    }
+
     CompositionLocalProvider(LocalGlass provides g) {
         Box(
             Modifier.fillMaxSize().pointerInput(Unit) {
@@ -391,7 +449,8 @@ fun PlayerScreen(onClose: () -> Unit) {
                 detectTapGestures { }
             },
         ) {
-            Backdrop(song, dim = L.playerBackdropDim, artwork = true)
+            if (style == PlayerStyle.ARTWORK) ArtworkBackdrop(song)
+            else Backdrop(song, dim = L.playerBackdropDim, artwork = true)
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).windowInsetsPadding(WindowInsets.navigationBars)) {
                 // 顶栏
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -457,6 +516,7 @@ fun PlayerScreen(onClose: () -> Unit) {
                                     PlayerStyle.WAVEFORM -> WaveformView(song, playing)
                                     PlayerStyle.POSTER -> PosterView(song, playing)
                                     PlayerStyle.LYRIC -> CardView(song, playing)
+                                    PlayerStyle.ARTWORK -> SakuraArtworkCover(song, playing, Modifier.weight(1f))
                                 }
                                 Spacer(Modifier.height(18.dp))
                                 CurrentLine(lyricState, position.value) { toLyrics() }
@@ -661,7 +721,7 @@ private fun PlayButton(playing: Boolean, buffering: Boolean, onClick: () -> Unit
 }
 
 @Composable
-private fun PlayerTimeline(duration: Long, position: State<Long>, trackHeight: Dp) {
+internal fun PlayerTimeline(duration: Long, position: State<Long>, trackHeight: Dp, quality: Quality? = null) {
     val g = LocalGlass.current
     var dragFraction by remember { mutableStateOf<Float?>(null) }
     val elapsed = position.value
@@ -669,29 +729,40 @@ private fun PlayerTimeline(duration: Long, position: State<Long>, trackHeight: D
         SeekBar(
             fraction = if (duration > 0) (elapsed.toFloat() / duration).coerceIn(0f, 1f) else 0f,
             baseHeight = trackHeight,
+            dragIncrease = if (quality != null) 4.dp else 3.dp,
             onDrag = { dragFraction = it },
             onSeek = { fraction ->
                 dragFraction = null
                 if (duration > 0) AppGraph.player.seekTo((fraction * duration).toLong())
             },
         )
-        Row(Modifier.fillMaxWidth()) {
-            val shown = dragFraction?.let { (it * duration).toLong() } ?: elapsed
-            Text(formatDuration(shown), color = g.textSub, fontSize = 11.sp)
-            Spacer(Modifier.weight(1f))
-            Text(formatDuration(duration), color = g.textHint, fontSize = 11.sp)
+        val shown = dragFraction?.let { (it * duration).toLong() } ?: elapsed
+        if (quality != null) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(formatDuration(shown), color = g.textSub, fontSize = 11.sp)
+                    Text(formatDuration(duration), color = g.textSub, fontSize = 11.sp)
+                }
+                SmallTag("音质 · ${quality.label}", Color.White.copy(alpha = 0.72f))
+            }
+        } else {
+            Row(Modifier.fillMaxWidth()) {
+                Text(formatDuration(shown), color = g.textSub, fontSize = 11.sp)
+                Spacer(Modifier.weight(1f))
+                Text(formatDuration(duration), color = g.textHint, fontSize = 11.sp)
+            }
         }
     }
 }
 
 /** 自绘进度条：拖动时加粗、显示拖动时间，松手才跳转 */
 @Composable
-private fun SeekBar(fraction: Float, baseHeight: Dp, onDrag: (Float?) -> Unit, onSeek: (Float) -> Unit) {
+private fun SeekBar(fraction: Float, baseHeight: Dp, dragIncrease: Dp, onDrag: (Float?) -> Unit, onSeek: (Float) -> Unit) {
     var drag by remember { mutableStateOf<Float?>(null) }
     val seek by rememberUpdatedState(onSeek)
     val dragCb by rememberUpdatedState(onDrag)
     val shown = drag ?: fraction
-    val h by animateDpAsState(if (drag != null) baseHeight + 3.dp else baseHeight, label = "h")
+    val h by animateDpAsState(if (drag != null) baseHeight + dragIncrease else baseHeight, label = "h")
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(30.dp)
             .pointerInput(Unit) { detectTapGestures { o -> seek((o.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)) } }

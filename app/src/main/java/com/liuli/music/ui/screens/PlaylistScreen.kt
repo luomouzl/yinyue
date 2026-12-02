@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -62,14 +65,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -92,8 +98,10 @@ import com.liuli.music.ui.components.SmallTag
 import com.liuli.music.ui.components.SongRow
 import com.liuli.music.ui.components.SongSkeleton
 import com.liuli.music.ui.components.bounceClick
+import com.liuli.music.ui.components.frostedColor
 import com.liuli.music.ui.components.glassFieldColors
 import com.liuli.music.ui.theme.LocalGlass
+import com.liuli.music.ui.theme.LocalLayout
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
@@ -297,7 +305,8 @@ fun PlaylistScreen(kind: String, id: String) {
     val artwork = coverUrl ?: songs.firstOrNull()?.coverUrl
     val styleArt = if (kind == "style") Catalog.style(id)?.cover else null
     val listState = rememberLazyListState()
-    val card = if (g.dark && g.glassStrong.alpha < 1f) lerp(g.base, g.text, 0.06f)
+    val sakura = LocalLayout.current.largeTitles
+    val card = if (sakura) g.base else if (g.dark && g.glassStrong.alpha < 1f) lerp(g.base, g.text, 0.06f)
         else g.glassStrong.copy(alpha = 1f)
 
     fun loadAll(action: (List<Song>) -> Unit) {
@@ -344,12 +353,106 @@ fun PlaylistScreen(kind: String, id: String) {
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 82 }
     }
     val barAlpha by animateFloatAsState(if (collapsed) 1f else 0f, label = "playlist_bar")
-    val backTint by animateColorAsState(if (collapsed) g.text else Color.White, label = "playlist_back")
+    val backTint by animateColorAsState(if (sakura || collapsed) g.text else Color.White, label = "playlist_back")
+
+    val headerActions: @Composable () -> Unit = {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(
+                start = 16.dp, end = 16.dp, top = 8.dp, bottom = 18.dp,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HeaderAction(Icons.Rounded.Share, "分享") { share() }
+            HeaderAction(Icons.Rounded.Download, "下载全部") { loadAll(ui::download) }
+            if (kind != "netease" && kind != "album") {
+                HeaderAction(Icons.Rounded.LibraryAdd, "收藏") {
+                    loadAll { tracks -> ui.open(SheetReq.AddToPlaylist(tracks)) }
+                }
+            }
+            when (kind) {
+                "netease", "album" -> HeaderAction(Icons.Rounded.LibraryAdd, "收藏") {
+                    if (!actionBusy) {
+                        actionBusy = true
+                        scope.launch {
+                            try {
+                                val count = runCatchingNetwork { remote?.saveAll() ?: 0 }.getOrDefault(0)
+                                ui.toast(if (count > 0) "已收藏 $count 首" else "收藏失败")
+                            } finally {
+                                actionBusy = false
+                            }
+                        }
+                    }
+                }
+                "style", "daily" -> HeaderAction(Icons.Rounded.Refresh, "换一批") {
+                    if (kind == "style") remote?.load(force = true) else scope.launch { AppGraph.home.refreshDaily() }
+                    ui.toast("正在刷新")
+                }
+                "user" -> if (id != LibraryRepo.LIKED_ID) {
+                    HeaderAction(Icons.Rounded.Edit, "编辑") { editing = true }
+                    HeaderAction(Icons.Rounded.Delete, "删除") { confirmDelete = true }
+                }
+                "recent" -> HeaderAction(Icons.Rounded.Delete, "清空") { AppGraph.library.clearRecent() }
+                else -> Unit
+            }
+        }
+    }
+    val tracksToolbar: @Composable () -> Unit = {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                .background(card).padding(horizontal = 14.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (batch) {
+                Text("已选 ${selected.size} 首", color = g.text, fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                TextButton(onClick = { selected = songs.mapTo(mutableSetOf()) { it.key } }) { Text("全选", color = g.textSub) }
+                TextButton(onClick = { closeBatch() }) { Text("完成", color = g.accent) }
+            } else {
+                if (sakura) {
+                    Text("共 $total 首", color = g.textSub, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                } else Row(
+                    Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+                        .bounceClick(enabled = !actionBusy && (songs.isNotEmpty() || remote?.hasMore == true)) {
+                            loadAll { AppGraph.player.playList(it) }
+                        }.padding(vertical = 9.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // 长歌单要先拉完整首列表，这段时间显示转圈，避免看起来没反应
+                    Box(Modifier.size(23.dp), contentAlignment = Alignment.Center) {
+                        if (actionBusy) {
+                            androidx.compose.material3.CircularProgressIndicator(
+                                Modifier.size(18.dp), color = g.accent, strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(Icons.Rounded.PlayArrow, null, tint = g.accent, modifier = Modifier.size(23.dp))
+                        }
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text("播放全部", color = g.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("（共 $total 首）", color = g.textHint, fontSize = 12.sp)
+                }
+                TextButton(onClick = { batch = true }, enabled = songs.isNotEmpty()) { Text("多选", color = g.textSub) }
+            }
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(card)) {
         LazyColumn(state = listState, contentPadding = PaddingValues(bottom = LocalBottomPad.current + 16.dp)) {
             item(key = "header") {
-                Box(Modifier.fillMaxWidth().background(Color(0xFF272832))) {
+                if (sakura) {
+                    Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(top = 52.dp)) {
+                        SakuraPlaylistHeader(
+                            id = id, title = title, source = trackSource, creator = remote?.creator.orEmpty(),
+                            desc = desc, artwork = artwork, styleArt = styleArt,
+                            playable = !actionBusy && (songs.isNotEmpty() || remote?.hasMore == true), showDesc = { showDescription = true },
+                            onPlay = { loadAll { AppGraph.player.playListWithMode(it, shuffle = false) } },
+                            onShuffle = { loadAll { AppGraph.player.playListWithMode(it, shuffle = true) } },
+                        )
+                        headerActions()
+                        tracksToolbar()
+                    }
+                } else Box(Modifier.fillMaxWidth().background(Color(0xFF272832))) {
                     val blurred = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(30.dp) else Modifier
                     if (styleArt != null) {
                         Image(painterResource(styleArt), null, contentScale = ContentScale.Crop,
@@ -386,71 +489,8 @@ fun PlaylistScreen(kind: String, id: String) {
                                 }
                             }
                         }
-                        Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(
-                                start = 16.dp, end = 16.dp, top = 8.dp, bottom = 18.dp,
-                            ),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            HeaderAction(Icons.Rounded.Share, "分享") { share() }
-                            HeaderAction(Icons.Rounded.Download, "下载全部") { loadAll(ui::download) }
-                            if (kind != "netease" && kind != "album") {
-                                HeaderAction(Icons.Rounded.LibraryAdd, "收藏") {
-                                    loadAll { tracks -> ui.open(SheetReq.AddToPlaylist(tracks)) }
-                                }
-                            }
-                            when (kind) {
-                                "netease", "album" -> HeaderAction(Icons.Rounded.LibraryAdd, "收藏") {
-                                    if (!actionBusy) {
-                                        actionBusy = true
-                                        scope.launch {
-                                            try {
-                                                val count = runCatchingNetwork { remote?.saveAll() ?: 0 }.getOrDefault(0)
-                                                ui.toast(if (count > 0) "已收藏 $count 首" else "收藏失败")
-                                            } finally {
-                                                actionBusy = false
-                                            }
-                                        }
-                                    }
-                                }
-                                "style", "daily" -> HeaderAction(Icons.Rounded.Refresh, "换一批") {
-                                    if (kind == "style") remote?.load(force = true) else scope.launch { AppGraph.home.refreshDaily() }
-                                    ui.toast("正在刷新")
-                                }
-                                "user" -> if (id != LibraryRepo.LIKED_ID) {
-                                    HeaderAction(Icons.Rounded.Edit, "编辑") { editing = true }
-                                    HeaderAction(Icons.Rounded.Delete, "删除") { confirmDelete = true }
-                                }
-                                "recent" -> HeaderAction(Icons.Rounded.Delete, "清空") { AppGraph.library.clearRecent() }
-                                else -> Unit
-                            }
-                        }
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                                .background(card).padding(horizontal = 14.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (batch) {
-                                Text("已选 ${selected.size} 首", color = g.text, fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                TextButton(onClick = { selected = songs.mapTo(mutableSetOf()) { it.key } }) { Text("全选", color = g.textSub) }
-                                TextButton(onClick = { closeBatch() }) { Text("完成", color = g.accent) }
-                            } else {
-                                Row(
-                                    Modifier.weight(1f).bounceClick(enabled = songs.isNotEmpty() || remote?.hasMore == true) {
-                                        loadAll { AppGraph.player.playList(it) }
-                                    }.padding(vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(Icons.Rounded.PlayArrow, null, tint = g.accent, modifier = Modifier.size(23.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("播放全部", color = g.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                    Text("（共 $total 首）", color = g.textHint, fontSize = 12.sp)
-                                }
-                                TextButton(onClick = { batch = true }, enabled = songs.isNotEmpty()) { Text("多选", color = g.textSub) }
-                            }
-                        }
+                        headerActions()
+                        tracksToolbar()
                     }
                 }
             }
@@ -521,7 +561,7 @@ fun PlaylistScreen(kind: String, id: String) {
         }
 
         Box(Modifier.fillMaxWidth()) {
-            Spacer(Modifier.fillMaxWidth().graphicsLayer { alpha = barAlpha }.background(card)
+            Spacer(Modifier.fillMaxWidth().graphicsLayer { alpha = barAlpha }.background(if (sakura) g.frostedColor else card)
                 .windowInsetsPadding(WindowInsets.statusBars).height(52.dp))
             Row(
                 Modifier.windowInsetsPadding(WindowInsets.statusBars).height(52.dp).padding(horizontal = 4.dp),
@@ -584,14 +624,78 @@ fun PlaylistScreen(kind: String, id: String) {
 }
 
 @Composable
-private fun HeaderAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+private fun HeaderAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    val sakura = LocalLayout.current.largeTitles
+    val g = LocalGlass.current
+    val tint = if (sakura) g.accent else Color.White
     Row(
-        Modifier.clip(CircleShape).background(Color(0x35FFFFFF)).bounceClick(onClick = onClick)
+        Modifier.clip(CircleShape).background(if (sakura) g.glass else Color(0x35FFFFFF)).bounceClick(onClick = onClick)
             .padding(horizontal = 11.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(16.dp))
+        Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(5.dp))
-        Text(label, color = Color.White, fontSize = 12.sp)
+        Text(label, color = tint, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun SakuraPlaylistHeader(
+    id: String,
+    title: String,
+    source: String,
+    creator: String,
+    desc: String,
+    artwork: String?,
+    styleArt: Int?,
+    playable: Boolean,
+    showDesc: () -> Unit,
+    onPlay: () -> Unit,
+    onShuffle: () -> Unit,
+) {
+    val g = LocalGlass.current
+    val coverShape = RoundedCornerShape(10.dp)
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val coverSize = (maxWidth * 0.84f).coerceAtMost(240.dp)
+            Box(Modifier.size(coverSize).shadow(9.dp, coverShape).clip(coverShape)) {
+                if (styleArt != null) Image(painterResource(styleArt), null, contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize())
+                else NetCover(artwork, id, Modifier.fillMaxSize(), px = 500)
+            }
+        }
+        Spacer(Modifier.height(13.dp))
+        Text(title.ifBlank { "歌单" }, color = g.text, fontWeight = FontWeight.Bold, fontSize = 22.sp,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        Text(if (creator.isNotBlank()) "$creator · $source" else source, color = g.accent, fontSize = 14.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        if (desc.isNotBlank()) {
+            Text(desc, color = g.textSub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.bounceClick(onClick = showDesc).padding(top = 7.dp))
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SakuraPlaylistPlayButton(Modifier.weight(1f), Icons.Rounded.PlayArrow, "播放", playable, onPlay)
+            SakuraPlaylistPlayButton(Modifier.weight(1f), Icons.Rounded.Shuffle, "随机播放", playable, onShuffle)
+        }
+    }
+}
+
+@Composable
+private fun SakuraPlaylistPlayButton(modifier: Modifier, icon: ImageVector, title: String, enabled: Boolean, onClick: () -> Unit) {
+    val g = LocalGlass.current
+    val color = if (enabled) g.accent else g.textHint
+    Row(
+        modifier.heightIn(min = 46.dp).clip(RoundedCornerShape(10.dp)).background(g.glass)
+            .bounceClick(enabled = enabled, onClick = onClick).padding(horizontal = 8.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = color, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(title, color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            overflow = TextOverflow.Ellipsis)
     }
 }

@@ -18,7 +18,9 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -50,9 +52,13 @@ class SourceManager(
     fun isEnabled(source: Source): Boolean = settings.value.isSourceEnabled(source)
 
     /** 返回按「已登录平台最优先 → 其余主流平台 → go-music-dl 扩展源」排序的【已启用】可搜索平台 */
+    /** 聚合搜索 / 自动换源可用：已启用且没被「自动过滤不可用音源」临时屏蔽 */
+    private fun isUsable(source: Source): Boolean =
+        isEnabled(source) && !settings.value.isSourceAutoBlocked(source)
+
     fun orderedSearchSources(): List<MusicSource> {
         val loggedSet = accounts.value.loggedSources().toSet()
-        val combined = (primarySearchable + extraSearchable).filter { isEnabled(it.source) }
+        val combined = (primarySearchable + extraSearchable).filter { isUsable(it.source) }
             .ifEmpty { primarySearchable + extraSearchable }
         return combined.filter { it.source in loggedSet } + combined.filter { it.source !in loggedSet }
     }
@@ -86,7 +92,7 @@ class SourceManager(
             val provider = of(source)?.takeIf { it.source.searchable } ?: error("该平台不支持搜索")
             provider.search(keyword, page, pageSize)
         } else coroutineScope {
-            val loggedSet = accounts.value.loggedSources().filter { isEnabled(it) }.toSet()
+            val loggedSet = accounts.value.loggedSources().filter { isUsable(it) }.toSet()
             val ordered = orderedSearchSources()
             val loggedSources = ordered.filter { it.source in loggedSet }
             val otherSources = ordered.filter { it.source !in loggedSet }
@@ -134,8 +140,9 @@ class SourceManager(
                 SearchPage(merged, allPages.sumOf { it?.total ?: 0 }, page, allPages.any { it?.hasMore == true })
             } else {
                 // 尚未登录任何已启用平台：并发搜索所有已启用的主流源与扩展源，动态分配每源条数保证满页
-                val enabledPrimary = primarySearchable.filter { isEnabled(it.source) }
-                val enabledExtra = extraSearchable.filter { isEnabled(it.source) }
+                val enabledPrimary = primarySearchable.filter { isUsable(it.source) }
+                    .ifEmpty { primarySearchable.filter { isEnabled(it.source) } }
+                val enabledExtra = extraSearchable.filter { isUsable(it.source) }
                 val totalCount = (enabledPrimary.size + enabledExtra.size).coerceAtLeast(1)
                 val primaryEach = ((pageSize + totalCount - 1) / totalCount).coerceAtLeast(5).coerceAtMost(pageSize)
                 val extraEach = ((pageSize + totalCount - 1) / totalCount).coerceAtLeast(3).coerceAtMost(pageSize)
@@ -167,7 +174,9 @@ class SourceManager(
                 SearchPage(merged, allPages.sumOf { it?.total ?: 0 }, page, allPages.any { it?.hasMore == true })
             }
         }
-        return page0.copy(songs = markOrigins(page0.songs))
+        // 已确认原平台和换源都放不出来的歌，不再出现在搜索结果里
+        val songs = if (settings.value.autoFilterSources) page0.songs.filter { deadSongs.get(it.key) == null } else page0.songs
+        return page0.copy(songs = markOrigins(songs))
     }
 
     /**
@@ -237,6 +246,7 @@ class SourceManager(
             }
         } ?: preview
         val finished = SystemClock.elapsedRealtime()
+        recordOutcome(song, resolved)
         if (resolved == null) {
             failedUntil.put(cacheKey, finished + 120_000)
         } else {
@@ -262,6 +272,47 @@ class SourceManager(
         return null
     }
 
+    // ---------------- 音源健康度：自动过滤不可用的平台 / 歌曲 ----------------
+
+    private val consecutiveFails = ConcurrentHashMap<Source, Int>()
+    @Volatile private var lastSuccessMs = 0L
+    /** 已确认放不出来的歌（原平台 + 换源都失败） */
+    private val deadSongs = LruCache<String, Boolean>(500)
+    private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** 给界面弹提示用，例如某平台被自动屏蔽 */
+    val notices: SharedFlow<String> = _notices
+
+    private fun recordOutcome(song: Song, resolved: ResolvedUrl?) {
+        if (!song.source.searchable) return
+        val now = SystemClock.elapsedRealtime()
+        if (resolved != null && !resolved.trial) {
+            consecutiveFails.remove(song.source)
+            deadSongs.remove(song.key)
+            lastSuccessMs = now
+            return
+        }
+        if (resolved == null) deadSongs.put(song.key, true)
+        val fails = consecutiveFails.merge(song.source, 1) { a, b -> a + b } ?: 1
+        // 最近 30 分钟内别的歌放成功过，才说明网络正常、确实是这个平台的问题
+        val networkOk = lastSuccessMs > 0 && now - lastSuccessMs < 30 * 60_000L
+        if (fails >= 5 && networkOk && settings.value.autoFilterSources) {
+            consecutiveFails.remove(song.source)
+            val wall = System.currentTimeMillis()
+            settings.update {
+                it.copy(blockedSources = it.blockedSources.filterValues { until -> until > wall } +
+                    (song.source.name to wall + 24 * 3_600_000L))
+            }
+            _notices.tryEmit("${song.source.label}连续多首放不出来，24 小时内搜索会自动跳过（设置 → 搜索源服务 可恢复）")
+        }
+    }
+
+    /** 清空自动屏蔽记录，立刻恢复所有平台 */
+    fun resetSourceHealth() {
+        consecutiveFails.clear()
+        deadSongs.evictAll()
+        settings.update { it.copy(blockedSources = emptyMap()) }
+    }
+
     private fun publishQuality(key: String, q: Quality) {
         _resolvedQuality.update { if (it[key] == q) it else it + (key to q) }
     }
@@ -277,8 +328,8 @@ class SourceManager(
     suspend fun findAlternative(song: Song): Song? {
         matchCache[song.key]?.takeIf { isEnabled(it.source) }?.let { return it }
         val keyword = "${song.title.replace(Regex("[(（].*?[)）]"), "").trim()} ${song.firstArtist}".trim()
-        val logged = accounts.value.loggedSources().filter { isEnabled(it) }.mapNotNull { of(it) }
-        val fallbackPool = listOf(kuwo, fivesing, qianqian, bilibili, migu, qq, kugou, netease).filter { isEnabled(it.source) }
+        val logged = accounts.value.loggedSources().filter { isUsable(it) }.mapNotNull { of(it) }
+        val fallbackPool = listOf(kuwo, fivesing, qianqian, bilibili, migu, qq, kugou, netease).filter { isUsable(it.source) }
         val order = (logged + fallbackPool).distinctBy { it.source }.filter { it.source != song.source }
         val deadline = SystemClock.elapsedRealtime() + 4_500
         val matches = coroutineScope {

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -63,6 +65,7 @@ fun SongRow(
     val g = LocalGlass.current
     val titleColor by animateColorAsState(if (isCurrent) g.accent else g.text, label = "title")
     val layout = LocalLayout.current
+    val spacious = layout.largeTitles
     val qualityFlow = remember(song.key) { AppGraph.sources.resolvedQuality.map { it[song.key] }.distinctUntilChanged() }
     val resolved by qualityFlow.collectAsState(AppGraph.sources.resolvedQuality.value[song.key])
     val targetFlow = remember { AppGraph.settings.state.map { it.playQuality to it.lowDataMode }.distinctUntilChanged() }
@@ -73,12 +76,20 @@ fun SongRow(
     val subtitle = remember(song.artist, song.album) {
         listOf(song.artist, song.album).filter { it.isNotBlank() }.joinToString(" - ")
     }
+    val rule = g.text.copy(alpha = 0.11f)
+    val titleInset = if (index != null) 50.dp else 70.dp
     Row(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(layout.songCoverRadiusDp.dp))
             .background(if (isCurrent) g.accent.copy(alpha = 0.08f) else Color.Transparent)
             .bounceClick(onClick = onClick)
+            .then(if (spacious) Modifier.drawWithContent {
+                drawContent()
+                val y = size.height - 0.25.dp.toPx()
+                val start = titleInset.toPx().coerceAtMost(size.width)
+                drawLine(rule, Offset(start, y), Offset((size.width - 12.dp.toPx()).coerceAtLeast(start), y), 0.5.dp.toPx())
+            } else Modifier)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -89,11 +100,13 @@ fun SongRow(
             }
             Spacer(Modifier.width(8.dp))
         } else {
-            SongCover(song, 42.dp, shape = RoundedCornerShape(layout.songCoverRadiusDp.dp), px = 150)
+            SongCover(song, if (spacious) 48.dp else 42.dp, shape = RoundedCornerShape(layout.songCoverRadiusDp.dp), px = 150)
             Spacer(Modifier.width(10.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(song.title, color = titleColor, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(song.title, color = titleColor, fontSize = if (spacious) 16.sp else 15.sp,
+                fontWeight = if (spacious) FontWeight.Normal else FontWeight.Medium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SmallTag(q.label, g.accent)
@@ -104,13 +117,13 @@ fun SongRow(
                 if (downloaded) Icon(Icons.Rounded.DownloadDone, "已下载", tint = g.accent, modifier = Modifier.padding(end = 3.dp).size(13.dp))
                 Text(
                     subtitle,
-                    color = g.textHint, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (spacious) g.textSub else g.textHint, fontSize = if (spacious) 13.sp else 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
         if (onMore != null) {
             IconButton(onClick = onMore, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Rounded.MoreVert, "更多", tint = g.textHint)
+                Icon(if (spacious) Icons.Rounded.MoreHoriz else Icons.Rounded.MoreVert, "更多", tint = g.textHint)
             }
         }
     }

@@ -16,6 +16,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,6 +66,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -102,6 +106,8 @@ import com.liuli.music.ui.components.SmallTag
 import com.liuli.music.ui.components.SongCover
 import com.liuli.music.ui.components.ThemedToastOverlay
 import com.liuli.music.ui.components.bounceClick
+import com.liuli.music.ui.components.frostedColor
+import com.liuli.music.ui.components.frostedDivider
 import com.liuli.music.ui.screens.AppearanceScreen
 import com.liuli.music.ui.screens.CatPlaylistsScreen
 import com.liuli.music.ui.screens.CategoryScreen
@@ -193,13 +199,16 @@ fun AppRoot(shareText: MutableState<String?>, openPlayer: MutableState<Boolean>)
     LaunchedEffect(Unit) {
         AppGraph.player.events.collect { ui.toast(it) }
     }
+    LaunchedEffect(Unit) {
+        AppGraph.sources.notices.collect { ui.toast(it) }
+    }
 
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val onTab = route in tabRoutes
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomPad by animateDpAsState(
-        (if (current == null) 0.dp else if (L.flatSurface) 56.dp else (L.miniHeightDp + 12).dp) + (if (onTab) L.bottomBarHeightDp.dp else 0.dp) + navInset,
+        (if (current == null) 0.dp else if (L.frostedBars) 66.dp else if (L.flatSurface) 56.dp else (L.miniHeightDp + 12).dp) + (if (onTab) L.bottomBarHeightDp.dp else 0.dp) + navInset,
         label = "pad",
     )
 
@@ -267,7 +276,12 @@ fun AppRoot(shareText: MutableState<String?>, openPlayer: MutableState<Boolean>)
                 }
                 if (!onTab) {
                     // 扁平主题的迷你条贴底：把手势条区域也铺上同色背景，避免列表从下面透出来
-                    val fill = if (L.flatSurface && current != null) LocalGlass.current.glassStrong else Color.Transparent
+                    val fill = when {
+                        current == null -> Color.Transparent
+                        L.frostedBars -> LocalGlass.current.frostedColor
+                        L.flatSurface -> LocalGlass.current.glassStrong
+                        else -> Color.Transparent
+                    }
                     Spacer(Modifier.fillMaxWidth().background(fill).navigationBarsPadding())
                 }
             }
@@ -299,6 +313,33 @@ fun AppRoot(shareText: MutableState<String?>, openPlayer: MutableState<Boolean>)
 private fun BottomBar(route: String?, onSelect: (String) -> Unit) {
     val g = LocalGlass.current
     val L = LocalLayout.current
+    if (L.frostedBars) {
+        Row(
+            Modifier.fillMaxWidth().background(g.frostedColor).frostedDivider(g.text.copy(alpha = 0.13f), top = true)
+                .navigationBarsPadding().height(L.bottomBarHeightDp.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEach { tab ->
+                val active = route == tab.route
+                val tint = if (active) g.accent else g.textSub
+                val label = when (tab.route) {
+                    Routes.CATEGORY -> "浏览"
+                    Routes.MINE -> "资料库"
+                    else -> "推荐"
+                }
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().bounceClick { onSelect(tab.route) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(tab.icon, null, tint = tint, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.height(3.dp))
+                    Text(label, color = tint, fontSize = 10.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                }
+            }
+        }
+        return
+    }
     if (L.flatSurface) {
         GlassBox(Modifier.fillMaxWidth(), shape = RoundedCornerShape(0.dp), strong = true, underlay = g.base) {
             Row(
@@ -470,6 +511,10 @@ private fun BottomBar(route: String?, onSelect: (String) -> Unit) {
 private fun MiniPlayer(onOpen: () -> Unit) {
     val g = LocalGlass.current
     val L = LocalLayout.current
+    if (L.frostedBars) {
+        FrostedMiniPlayer(onOpen)
+        return
+    }
     val ui = LocalUi.current
     val song by AppGraph.player.current.collectAsState()
     val playing by AppGraph.player.isPlaying.collectAsState()
@@ -563,6 +608,63 @@ private fun MiniPlayer(onOpen: () -> Unit) {
                     Icon(Icons.AutoMirrored.Rounded.QueueMusic, "播放队列", tint = g.text)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun FrostedMiniPlayer(onOpen: () -> Unit) {
+    val g = LocalGlass.current
+    val layout = LocalLayout.current
+    val ui = LocalUi.current
+    val current by AppGraph.player.current.collectAsState()
+    val playing by AppGraph.player.isPlaying.collectAsState()
+    val duration by AppGraph.player.duration.collectAsState()
+    val position = rememberPlayerPosition(300)
+    val song = current ?: return
+    val shape = RoundedCornerShape(layout.miniCornerDp.dp)
+    var horizontalDrag by remember { mutableFloatStateOf(0f) }
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).height(58.dp)
+            .shadow(5.dp, shape).clip(shape).background(g.frostedColor)
+            .bounceClick(onClick = onOpen)
+            .pointerInput(Unit) {
+                val threshold = 42.dp.toPx()
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        if (horizontalDrag < -threshold) AppGraph.player.next()
+                        else if (horizontalDrag > threshold) AppGraph.player.prev()
+                        horizontalDrag = 0f
+                    },
+                    onDragCancel = { horizontalDrag = 0f },
+                ) { _, delta -> horizontalDrag += delta }
+            },
+    ) {
+        Row(
+            Modifier.fillMaxSize().padding(start = 8.dp, end = 3.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SongCover(song, 44.dp, shape = RoundedCornerShape(6.dp), px = 150)
+            Spacer(Modifier.width(10.dp))
+            Text(song.title, color = g.text, fontSize = 15.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            IconButton(onClick = { AppGraph.player.toggle() }, modifier = Modifier.size(40.dp)) {
+                Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    "播放/暂停", tint = g.text, modifier = Modifier.size(25.dp))
+            }
+            IconButton(onClick = { AppGraph.player.next() }, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Rounded.SkipNext, "下一首", tint = g.text, modifier = Modifier.size(23.dp))
+            }
+            IconButton(onClick = { ui.open(SheetReq.Queue) }, modifier = Modifier.size(34.dp)) {
+                Icon(Icons.AutoMirrored.Rounded.QueueMusic, "播放队列", tint = g.textSub, modifier = Modifier.size(18.dp))
+            }
+        }
+        val track = g.text.copy(alpha = 0.11f)
+        Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp)) {
+            val fraction = if (duration > 0) (position.value.toFloat() / duration).coerceIn(0f, 1f) else 0f
+            val y = size.height / 2f
+            drawLine(track, Offset(0f, y), Offset(size.width, y), size.height)
+            if (fraction > 0f) drawLine(g.accent, Offset(0f, y), Offset(size.width * fraction, y), size.height)
         }
     }
 }

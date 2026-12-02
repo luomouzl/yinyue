@@ -40,7 +40,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Settings
@@ -60,6 +62,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +85,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.liuli.music.AppGraph
 import com.liuli.music.R
+import com.liuli.music.data.AppSettings
 import com.liuli.music.data.BaseStyle
 import com.liuli.music.data.DlState
 import com.liuli.music.data.IconKey
@@ -92,8 +96,11 @@ import com.liuli.music.ui.LocalBottomPad
 import com.liuli.music.ui.LocalUi
 import com.liuli.music.ui.Routes
 import com.liuli.music.ui.components.GlassBox
+import com.liuli.music.ui.components.LargeTitlePage
 import com.liuli.music.ui.components.NetCover
 import com.liuli.music.ui.components.ProfileAvatar
+import com.liuli.music.ui.components.SakuraListRow
+import com.liuli.music.ui.components.SakuraShelfCard
 import com.liuli.music.ui.components.SectionTitle
 import com.liuli.music.ui.components.SongCover
 import com.liuli.music.ui.components.bounceClick
@@ -104,6 +111,7 @@ import java.io.File
 import kotlin.math.sin
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 @Composable
 fun ProfileScreen() {
@@ -140,7 +148,20 @@ fun ProfileScreen() {
     }
     val running by runningTasks.collectAsState(initial = 0)
 
-    Box(Modifier.fillMaxSize()) {
+    if (layout.largeTitles) {
+        SakuraLibrary(
+            settings = s,
+            playlists = lib.playlists,
+            level = level,
+            hours = hours,
+            likedCount = liked?.songs?.size ?: 0,
+            downloadCount = lib.downloads.size,
+            running = running,
+            onEdit = { editProfile = true },
+            onCreate = { createPl = true },
+            onStats = { showStats = true },
+        )
+    } else Box(Modifier.fillMaxSize()) {
         if (!cloud) {
             // 竖屏全屏双图背景：首屏展示主景，随列表滑动平滑渐变切换至同风格第二张深景
             val softBlur = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(4.dp) else Modifier
@@ -345,6 +366,97 @@ fun ProfileScreen() {
         )
     }
     if (editProfile) EditProfileDialog { editProfile = false }
+}
+
+@Composable
+private fun SakuraLibrary(
+    settings: AppSettings,
+    playlists: List<UserPlaylist>,
+    level: Int,
+    hours: Float,
+    likedCount: Int,
+    downloadCount: Int,
+    running: Int,
+    onEdit: () -> Unit,
+    onCreate: () -> Unit,
+    onStats: () -> Unit,
+) {
+    val g = LocalGlass.current
+    val ui = LocalUi.current
+    val state = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val grid = remember(playlists) {
+        playlists.filterNot { it.id == LibraryRepo.LIKED_ID }.sortedByDescending { it.createdAt }.chunked(2)
+    }
+    data class LibraryEntry(val label: String, val icon: ImageVector, val action: () -> Unit)
+    val links = listOf(
+        LibraryEntry("我喜欢的音乐", Icons.Rounded.FavoriteBorder) { ui.navigate(Routes.playlist("user", LibraryRepo.LIKED_ID)) },
+        LibraryEntry("最近播放", Icons.Outlined.History) { ui.navigate(Routes.playlist("recent", "all")) },
+        LibraryEntry("本地下载", Icons.Outlined.Download) { ui.navigate(Routes.playlist("downloads", "all")) },
+        LibraryEntry("导入歌单", Icons.Outlined.Link) { ui.navigate(Routes.importRoute()) },
+        LibraryEntry("听歌统计", Icons.Outlined.BarChart, onStats),
+        LibraryEntry("设置", Icons.Outlined.Settings) { ui.navigate(Routes.SETTINGS) },
+        LibraryEntry("外观", Icons.Outlined.Palette) { ui.navigate(Routes.APPEARANCE) },
+        LibraryEntry(if (running == 0) "下载任务" else "下载任务 ($running)", Icons.Outlined.Download) { ui.navigate(Routes.DOWNLOADS) },
+    )
+    LargeTitlePage("资料库", state = state, action = {
+        TextButton(onClick = onEdit) { Text("编辑资料", color = g.accent, fontSize = 13.sp) }
+    }) {
+        item(key = "sakura_profile_card") {
+            GlassBox(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
+                Column(Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ProfileAvatar(settings.avatarPath, Modifier.size(54.dp).bounceClick(onClick = onEdit))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(settings.nickname, color = g.text, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(settings.signature, color = g.textSub, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(Modifier.fillMaxWidth().bounceClick(onClick = onStats), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Stat("Lv.$level", "等级")
+                        Stat("%.1f".format(hours), "听歌小时")
+                        Stat("$likedCount", "喜欢")
+                        Stat("$downloadCount", "已下载")
+                    }
+                }
+            }
+        }
+        item(key = "sakura_playlist_link") {
+            SakuraListRow("歌单", Icons.Outlined.LibraryMusic) {
+                scope.launch { state.animateScrollToItem(3 + links.size) }
+            }
+        }
+        items(links, key = { it.label.substringBefore(" (") }) { link ->
+            SakuraListRow(link.label, link.icon, link.action)
+        }
+        item(key = "sakura_added_title") {
+            Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 13.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("最近添加", color = g.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                TextButton(onClick = onCreate) { Text("新建歌单", color = g.accent) }
+            }
+        }
+        if (grid.isEmpty()) item(key = "sakura_added_empty") {
+            Text("还没有歌单", color = g.textSub, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp))
+        }
+        items(grid, key = { "sakura_added:" + it.first().id }) { row ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { playlist ->
+                    SakuraShelfCard(
+                        playlist.name, "${playlist.songs.size} 首",
+                        { ui.navigate(Routes.playlist("user", playlist.id)) }, Modifier.weight(1f),
+                    ) {
+                        NetCover(playlist.coverUrl ?: playlist.songs.firstOrNull()?.coverUrl, playlist.id, Modifier.fillMaxSize())
+                    }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
 }
 
 @Composable

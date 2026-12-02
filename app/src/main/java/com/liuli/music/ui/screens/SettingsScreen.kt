@@ -238,11 +238,29 @@ fun SettingsScreen() {
                             }
                         }
                     }
+                    SwitchRow(
+                        "自动过滤不可用的音源",
+                        "某平台连续多首放不出来时，24 小时内聚合搜索自动跳过；确认放不了的歌不再出现在搜索结果里",
+                        s.autoFilterSources,
+                    ) { v -> AppGraph.settings.update { it.copy(autoFilterSources = v) } }
+                    if (s.blockedSources.values.any { it > System.currentTimeMillis() }) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("有平台被暂时跳过", color = g.textSub, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            Chip("立即恢复", false) {
+                                AppGraph.sources.resetSourceHealth()
+                                ui.toast("已恢复所有搜索源")
+                            }
+                        }
+                    }
                     allSearchable.forEach { src ->
                         val enabled = src.name !in disabledSet
                         val isLogged = src in loggedSet
                         val statusText = when {
                             !enabled -> "已暂停 · 搜索、推荐与自动换源将跳过"
+                            s.isSourceAutoBlocked(src) -> "暂不可用 · 连续放不出来，聚合搜索暂时跳过"
                             isLogged -> "已启用 · 已登录优先展示"
                             src in extraSet -> "已启用 · go-music-dl 扩展源"
                             else -> "已启用"
@@ -326,7 +344,8 @@ fun SettingsScreen() {
                     }
                     if (s.lockScreenLyrics) {
                         val cloud = s.ui.baseStyle == BaseStyle.CLOUD
-                        if (!cloud) {
+                        val sakura = s.ui.baseStyle == BaseStyle.MINIMAL_PINK
+                        if (!cloud && !sakura) {
                             Text("锁屏版式（默认 4 套轮换）", color = g.text, fontSize = 14.5.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
                             WrapRow(Modifier.padding(horizontal = 20.dp)) {
                                 Chip("自动轮换", s.lockScreenStyle !in 0..3) {
@@ -339,7 +358,11 @@ fun SettingsScreen() {
                                 }
                             }
                         }
-                        NavRow("预览当前锁屏歌词", if (cloud) "模糊封面与简洁歌词" else "立即查看 4 套轮换效果") {
+                        NavRow("预览当前锁屏歌词", when {
+                            sakura -> "封面取色与大字歌词"
+                            cloud -> "模糊封面与简洁歌词"
+                            else -> "立即查看 4 套轮换效果"
+                        }) {
                             LockScreenActivity.launchPreview(ctx)
                         }
                     }
@@ -412,7 +435,7 @@ fun SettingsScreen() {
                     NavRow("版本", "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})") {
                         ui.toast("当前版本：v${BuildConfig.VERSION_NAME}（第 ${BuildConfig.VERSION_CODE - 1} 次更新）")
                     }
-                    Hint("最新更新（v1.1.8）：修复 B 站歌曲播放/下载报 403；迷你播放条适配全面屏手势条。v1.1.7：全新「云音红」默认界面、起播与换源提速、多项问题修复。")
+                    Hint("最新更新（v1.1.9）：新增「Apple Music 风格」主题与「大封面」播放器样式；网易云风格点击反馈优化；播放全部显示加载状态；搜索自动过滤不可用的音源。")
                     Hint(
                         "琉璃音乐只是一个聚合播放器，本身不存储任何音乐。搜索、歌词、封面和播放地址均来自各平台对外公开的网页 / 客户端接口。" +
                             "在「账号与登录」里粘贴你自己的平台登录 Cookie 后，可用你本人的会员账号收听 VIP 歌曲。" +

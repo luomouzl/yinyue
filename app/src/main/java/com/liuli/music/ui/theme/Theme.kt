@@ -31,6 +31,7 @@ val Accents = listOf(
     Accent("雾灰蓝", Color(0xFF5A6F8E), Color(0xFFB7C8E0)),
     Accent("焦糖橙", Color(0xFFF08C3A), Color(0xFFFFCFA3)),
     Accent("云音红", Color(0xFFEC4141), Color(0xFFFFD9D9)),
+    Accent("樱桃粉", Color(0xFFFA2D48), Color(0xFFFFD3DA)),
 )
 
 /** 毛玻璃配色 */
@@ -82,13 +83,26 @@ fun LiuliTheme(mode: ThemeMode, accentIndex: Int, layout: UiLayout = UiLayout(),
         BaseStyle.WHALE -> if (dark) Color(0xFF101B2E) else Color(0xFFEEF5FF)
         BaseStyle.RAGDOLL -> if (dark) Color(0xFF231A14) else Color(0xFFFAF4EA)
         BaseStyle.CLOUD -> if (dark) Color(0xFF121218) else Color(0xFFF6F7F9)
+        BaseStyle.MINIMAL_PINK -> if (dark) Color.Black else Color.White
     }
     val bear = layout.baseStyle == BaseStyle.BEAR
     val cat = layout.baseStyle == BaseStyle.CAT
     val whale = layout.baseStyle == BaseStyle.WHALE
     val ragdoll = layout.baseStyle == BaseStyle.RAGDOLL
     val cloud = layout.baseStyle == BaseStyle.CLOUD
-    val glass = if (cloud) {
+    val sakura = layout.baseStyle == BaseStyle.MINIMAL_PINK
+    val glass = if (sakura) {
+        val card = if (dark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)
+        GlassColors(
+            dark = dark, accent = animAccent, accentSoft = accent.soft,
+            text = if (dark) Color.White else Color.Black,
+            textSub = if (dark) Color(0xFF98989F) else Color(0xFF8A8A8E),
+            textHint = if (dark) Color(0xFF636366) else Color(0xFFB5B5BA),
+            glass = card, glassStrong = if (dark) card else Color.White,
+            border = Color.Transparent, base = baseColor,
+            scrim = Color.Black.copy(alpha = if (dark) 0.32f else 0.06f),
+        )
+    } else if (cloud) {
         val card = if (dark) Color(0xFF1C1C24) else Color.White
         GlassColors(
             dark = dark, accent = animAccent, accentSoft = accent.soft,
@@ -161,11 +175,11 @@ fun LiuliTheme(mode: ThemeMode, accentIndex: Int, layout: UiLayout = UiLayout(),
         )
     }
     val scheme = if (dark) {
-        darkColorScheme(primary = animAccent, secondary = accent.soft, background = glass.base, surface = if (cloud) glass.glass else Color(0xFF181926),
-            onSurface = glass.text, onBackground = glass.text, surfaceVariant = if (cloud) Color(0xFF26262E) else Color(0xFF242536))
+        darkColorScheme(primary = animAccent, secondary = accent.soft, background = glass.base, surface = if (sakura || cloud) glass.glass else Color(0xFF181926),
+            onSurface = glass.text, onBackground = glass.text, surfaceVariant = if (sakura) glass.glass else if (cloud) Color(0xFF26262E) else Color(0xFF242536))
     } else {
         lightColorScheme(primary = animAccent, secondary = accent.soft, background = glass.base, surface = Color(0xFFFFFFFF),
-            onSurface = glass.text, onBackground = glass.text, surfaceVariant = if (cloud) Color(0xFFEFEFF3) else Color(0xFFECE9F3))
+            onSurface = glass.text, onBackground = glass.text, surfaceVariant = if (sakura) glass.glass else if (cloud) Color(0xFFEFEFF3) else Color(0xFFECE9F3))
     }
     val typography = Typography(
         titleLarge = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold),

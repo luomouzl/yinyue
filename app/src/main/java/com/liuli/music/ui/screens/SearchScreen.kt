@@ -81,6 +81,7 @@ import com.liuli.music.ui.components.SongRow
 import com.liuli.music.ui.components.SongSkeleton
 import com.liuli.music.ui.components.WrapRow
 import com.liuli.music.ui.components.bounceClick
+import com.liuli.music.ui.components.frostedDivider
 import com.liuli.music.ui.theme.LocalGlass
 import com.liuli.music.ui.theme.LocalLayout
 import kotlinx.coroutines.Job
@@ -183,6 +184,7 @@ fun SearchScreen(initial: String) {
     val g = LocalGlass.current
     val ui = LocalUi.current
     val vm: SearchViewModel = viewModel()
+    val largeTitles = LocalLayout.current.largeTitles
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val settings by AppGraph.settings.state.collectAsState()
@@ -195,7 +197,7 @@ fun SearchScreen(initial: String) {
 
     LaunchedEffect(Unit) {
         if (initial.isNotBlank() && vm.keyword != initial) vm.submit(initial)
-        else if (vm.keyword.isEmpty()) runCatching { focus.requestFocus() }
+        else if (vm.keyword.isEmpty() && !largeTitles) runCatching { focus.requestFocus() }
         // 进入搜索页才去拉热搜，首页不做
         if (hot.isEmpty() && hotLocal.isEmpty()) {
             hotLocal = runCatching { AppGraph.sources.netease.hotSearch() }.getOrDefault(emptyList())
@@ -205,13 +207,25 @@ fun SearchScreen(initial: String) {
 
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { ui.nav.popBackStack() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回", tint = g.text) }
-            val searchFill = if (LocalLayout.current.flatSurface) {
+            if (!largeTitles) {
+                IconButton(onClick = { ui.nav.popBackStack() }) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回", tint = g.text)
+                }
+            }
+            val searchFill = if (largeTitles) {
+                if (g.dark) Color(0xFF1C1C1E) else Color(0xFFEEEEF0)
+            } else if (LocalLayout.current.flatSurface) {
                 if (g.dark) Color(0xFF26262E) else Color(0xFFEFEFF3)
             } else g.text.copy(alpha = 0.08f)
-            Box(Modifier.weight(1f).height(36.dp).clip(CircleShape).background(searchFill)) {
+            Box(Modifier.weight(1f).height(36.dp).clip(if (largeTitles) RoundedCornerShape(10.dp) else CircleShape).background(searchFill)) {
                 Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Search, null, tint = g.textHint, modifier = Modifier.size(18.dp))
+                    Icon(
+                        Icons.Rounded.Search, if (largeTitles) "搜索" else null, tint = g.textHint,
+                        modifier = Modifier.size(18.dp).then(if (largeTitles) Modifier.bounceClick {
+                            focusManager.clearFocus()
+                            vm.submit()
+                        } else Modifier),
+                    )
                     Spacer(Modifier.width(8.dp))
                     Box(Modifier.weight(1f)) {
                         if (vm.input.isEmpty()) Text("搜索歌曲、歌手", color = g.textHint, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -242,10 +256,10 @@ fun SearchScreen(initial: String) {
                 }
             }
             Text(
-                "搜索", color = g.accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                if (largeTitles) "取消" else "搜索", color = g.accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(horizontal = 10.dp).bounceClick {
                     focusManager.clearFocus()
-                    vm.submit()
+                    if (largeTitles) ui.nav.popBackStack() else vm.submit()
                 },
             )
         }
@@ -278,6 +292,7 @@ fun SearchScreen(initial: String) {
                         hasPaused -> "全部已启用"
                         else -> "全部平台"
                     }
+                    settings.isSourceAutoBlocked(s) -> "${s.label} · 暂不可用"
                     s in loggedSet -> "${s.label} · 已登录"
                     else -> s.label
                 }
@@ -368,6 +383,10 @@ private fun PageButton(text: String, icon: androidx.compose.ui.graphics.vector.I
 
 @Composable
 private fun SearchIdle(history: List<String>, hot: List<String>, onPick: (String) -> Unit) {
+    if (LocalLayout.current.largeTitles) {
+        SakuraSearchIdle(history, hot, onPick)
+        return
+    }
     val g = LocalGlass.current
     val words = remember(hot) { hot.distinct().take(20) }
     val card = if (LocalLayout.current.flatSurface) g.glassStrong else g.glassStrong.copy(alpha = 0.90f)
@@ -427,5 +446,49 @@ private fun SearchIdle(history: List<String>, hot: List<String>, onPick: (String
                 Text(word, color = g.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+    }
+}
+
+@Composable
+private fun SakuraSearchIdle(history: List<String>, hot: List<String>, onPick: (String) -> Unit) {
+    val g = LocalGlass.current
+    val hotWords = remember(hot) { hot.distinct().take(20) }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().background(g.base),
+        contentPadding = PaddingValues(bottom = LocalBottomPad.current + 16.dp),
+    ) {
+        item(key = "recent_title") {
+            Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("最近搜索", color = g.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                if (history.isNotEmpty()) Text(
+                    "清除", color = g.accent, fontSize = 13.sp, modifier = Modifier.bounceClick {
+                        AppGraph.settings.update { it.copy(searchHistory = emptyList()) }
+                    }.padding(6.dp),
+                )
+            }
+        }
+        itemsIndexed(history, key = { _, query -> "recent_$query" }) { _, query ->
+            SakuraSearchTerm(query, null, onPick)
+        }
+        item(key = "popular_title") { SectionTitle("热门搜索") }
+        itemsIndexed(hotWords, key = { _, query -> "popular_$query" }) { index, query ->
+            SakuraSearchTerm(query, index + 1, onPick)
+        }
+    }
+}
+
+@Composable
+private fun SakuraSearchTerm(query: String, rank: Int?, onPick: (String) -> Unit) {
+    val g = LocalGlass.current
+    Row(
+        Modifier.fillMaxWidth().bounceClick { onPick(query) }.padding(horizontal = 18.dp)
+            .height(44.dp).frostedDivider(g.text.copy(alpha = 0.11f)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (rank == null) Icon(Icons.Rounded.Search, null, tint = g.textSub, modifier = Modifier.size(17.dp))
+        else Text("$rank", color = g.textSub, fontSize = 13.sp, modifier = Modifier.width(20.dp))
+        Spacer(Modifier.width(9.dp))
+        Text(query, color = g.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

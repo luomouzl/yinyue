@@ -281,6 +281,14 @@ class PlayerController(
         fadePlay()
     }
 
+    fun playListWithMode(songs: List<Song>, shuffle: Boolean) {
+        if (songs.isEmpty()) return
+        val mode = if (shuffle) RepeatMode.SHUFFLE else RepeatMode.LIST
+        applyRepeat(mode)
+        settings.update { it.copy(repeatMode = mode) }
+        playList(songs, if (shuffle) songs.indices.random() else 0)
+    }
+
     /** 搜索结果点一首：插到当前歌曲后面并立即播放，不打乱已有队列 */
     fun playNow(song: Song) {
         val existing = _queue.value.indexOfFirst { it.key == song.key }
