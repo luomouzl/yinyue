@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -45,9 +48,22 @@ jobs:
         run: |
           VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           mkdir -p out
-          cp app/build/outputs/apk/release/*.apk "out/琉璃音乐_v${VERSION}.apk"
+          cp app/build/outputs/apk/release/*.apk "out/LiuliMusic_v${VERSION}.apk"
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v4
         with:
           name: liuli-music-apk
           path: out/*.apk
+
+      - name: Publish to Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${VERSION}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/*.apk --clobber
+          else
+            gh release create "$TAG" out/*.apk --title "琉璃音乐 ${TAG}" --notes "自动编译的安装包，安装前请先卸载签名不同的旧版本。" --target "$GITHUB_SHA"
+          fi
